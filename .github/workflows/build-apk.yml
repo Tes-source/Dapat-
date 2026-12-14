@@ -41,8 +41,11 @@ jobs:
       - name: Apply icon, name, permissions, and theme
         run: |
           set -e
+          sudo apt-get update -y
+          sudo apt-get install -y imagemagick
+          ls android/app/src/main
           RES=android/app/src/main/res
-          IM=$(command -v magick || command -v convert)
+          IM=convert
           for D in mdpi:48:108 hdpi:72:162 xhdpi:96:216 xxhdpi:144:324 xxxhdpi:192:432; do
             IFS=: read NAME L A <<< "$D"
             mkdir -p "$RES/mipmap-$NAME"
