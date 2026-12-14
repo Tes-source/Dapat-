@@ -1,0 +1,88 @@
+name: Build APK Dapat catatan
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Siapkan folder www
+        run: |
+          mkdir -p www
+          cp index.html www/index.html
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Add Android platform
+        run: npx cap add android
+
+      - name: Apply icon, name, permissions, and theme
+        run: |
+          set -e
+          RES=android/app/src/main/res
+          IM=$(command -v magick || command -v convert)
+          for D in mdpi:48:108 hdpi:72:162 xhdpi:96:216 xxhdpi:144:324 xxxhdpi:192:432; do
+            IFS=: read NAME L A <<< "$D"
+            mkdir -p "$RES/mipmap-$NAME"
+            $IM icon.png -resize ${L}x${L} "$RES/mipmap-$NAME/ic_launcher.png"
+            $IM icon.png -resize ${L}x${L} "$RES/mipmap-$NAME/ic_launcher_round.png"
+            $IM icon-foreground.png -resize ${A}x${A} "$RES/mipmap-$NAME/ic_launcher_foreground.png"
+          done
+          mkdir -p "$RES/mipmap-anydpi-v26"
+          for F in ic_launcher ic_launcher_round; do
+            printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n' > "$RES/mipmap-anydpi-v26/$F.xml"
+          done
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#4F46E5</color>\n</resources>\n' > "$RES/values/ic_launcher_background.xml"
+          # Izin mikrofon (rekam suara)
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n</manifest>#' "$MANIFEST"
+          # Konten tampil di bawah status bar
+          sed -i '/<style name="AppTheme.NoActionBar"/a\        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>' "$RES/values/styles.xml"
+          # Nama aplikasi
+          sed -i 's#<string name="app_name">.*</string>#<string name="app_name">Dapat catatan</string>#; s#<string name="title_activity_main">.*</string>#<string name="title_activity_main">Dapat catatan</string>#' "$RES/values/strings.xml"
+
+      - name: Sync Capacitor
+        run: npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Dapat-catatan.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dapat-catatan-apk
+          path: Dapat-catatan.apk
+
+      - name: Publish to Release (tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Dapat-catatan.apk
